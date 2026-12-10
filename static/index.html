@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>문해 | 한국어 읽기 분석</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@400;700;800&family=Nanum+Pen+Script&family=IBM+Plex+Sans+KR:wght@400;600&display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+<div class="page" id="page">
+
+  <header>
+    <div class="brand">
+      <h1>문해<span>.</span></h1>
+      <p class="brand-sub">KOREAN READING LAB</p>
+    </div>
+
+    <div class="hero">
+      <p class="hero-label">READING · ANALYZING · RECOMMENDATION</p>
+      <h2>읽고, 분석하여,<br><em>최적의 읽기 자료</em>를 찾다.</h2>
+      <p class="hero-desc">
+        한국어 지문의 난이도를 분석하고 목표 수준에 맞는 읽기 지문을 발견해 보세요.
+      </p>
+    </div>
+  </header>
+
+  <main>
+    <div class="split">
+
+      <section id="leftPane" class="pane">
+        <h2>지문</h2>
+        <div id="inputBox">
+          <div class="field">
+            <label for="targetLevel">학습자 수준</label>
+            <select id="targetLevel">
+              <option value="초급">초급</option>
+              <option value="중급" selected>중급</option>
+              <option value="고급">고급</option>
+            </select>
+          </div>
+
+
+
+          <div class="field">
+            <label for="inputText">분석할 텍스트</label>
+            <textarea id="inputText" placeholder="분석할 한국어 지문을 입력하세요."></textarea>
+          </div>
+          <div class="bar">
+            <span id="charCount">0자</span>
+            <button id="analyzeButton" type="button" onclick="analyzeText()">분석하기</button>
+          </div>
+          <p id="message" class="message" role="status"></p>
+        </div>
+
+
+
+        <div id="viewBox" hidden>
+          <div class="tools">
+            <div class="tabs" role="group" aria-label="보기 방식">
+              <button type="button" id="tabOrig" aria-pressed="true" onclick="setMode('orig')">원문</button>
+              <button type="button" id="tabRev" aria-pressed="false" onclick="setMode('rev')" disabled>수정본</button>
+            </div>
+            <button type="button" class="reset" onclick="backToInput()">다시 입력</button>
+          </div>
+          <div id="textView" class="textview"></div>
+        </div>
+
+      </section>
+
+
+
+      <section id="resultSection" class="pane" hidden>
+        <h2>분석 결과</h2>
+
+        <div class="score">
+          <p class="lead">종합 난이도</p>
+          <p class="num"><span id="difficultyScore">-</span><small>/ 100</small></p>
+          <p id="difficultyLevel" class="lvl"></p>
+          <div class="scale" id="scale" aria-hidden="true"><i></i><i></i><i></i><b id="scoreMark"></b></div>
+          <div class="legend" id="legend"><span></span><span></span><span></span></div>
+          <p id="summary" class="summary"></p>
+        </div>
+
+
+        
+        <h3>지문 적절성</h3>
+        <div id="radarBox" class="radarbox"></div>
+        <div class="keys"><span class="key k0">현재 지문</span><span class="key k1" id="keyRev" hidden>수정 후</span></div>
+
+
+
+        <h3>문장 구조</h3>
+        <div class="table-wrap">
+          <table>
+            <caption>문장 구조 지표</caption>
+            <thead><tr><th>지표</th><th>측정값</th></tr></thead>
+            <tbody id="scoreRows"></tbody>
+          </table>
+        </div>
+
+        <h3>목표 수준보다 어려운 어휘</h3>
+        <div id="wordBlocks" class="blocks"></div>
+
+        <h3>문장 수정 제안</h3>
+        <div class="tools">
+          <button type="button" id="reviseButton" class="reset" onclick="reviseAll()">수정 제안 받기</button>
+        </div>
+        <p id="reviseStatus" class="hint" role="status"></p>
+        <div class="table-wrap">
+          <table>
+            <caption>부적절한 문장과 수정문</caption>
+            <thead><tr><th>번호</th><th>원문</th><th>수정문</th></tr></thead>
+            <tbody id="reviseRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const inputText = $("inputText");
+  const message = $("message");
+  const GRADES = ["초급", "중급", "고급"];
+  const RANK = { "초급": 1, "중급": 2, "고급": 3 };
+
+  inputText.addEventListener("input", () => {
+    $("charCount").textContent = `${inputText.value.length}자`;
+  });
+
+  function setMessage(text, type) {
+    message.textContent = text;
+    message.className = "message " + (type || "");
+  }
+
+  function el(tag, text, cls) {
+    const e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  }
+
+  const num = (v, n) => (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Number(v).toFixed(n) : "-";
+
+  function norm(level) {
+    const v = String(level || "").trim().toUpperCase();
+    if (v === "A" || v.includes("초급")) return "초급";
+    if (v === "B" || v.includes("중급")) return "중급";
+    if (v === "C" || v.includes("고급")) return "고급";
+    return "";
+  }
+
+  function headword(s) {
+    const text = String(s || "");
+    const m = text.match(/^(.*?)(\d+)$/);
+    const frag = document.createDocumentFragment();
+    if (!text) { frag.append("-"); return frag; }
+    frag.append(m && m[1] ? m[1] : text);
+    if (m && m[1]) frag.append(el("sup", String(Number(m[2]))));
+    return frag;
+  }
+
+  function row(cells) {
+    const tr = document.createElement("tr");
+    cells.forEach((c) => { const td = document.createElement("td"); td.append(c); tr.append(td); });
+    return tr;
+  }
+
+  async function analyzeText() {
+    const text = inputText.value.trim();
+    const btn = $("analyzeButton");
+
+    if (!text) {
+      setMessage("분석할 텍스트를 입력해 주세요.", "error");
+      inputText.focus();
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "분석 중…";
+    setMessage("텍스트를 분석하고 있습니다.");
+    $("resultSection").hidden = true;
+
+    try {
+      const level = $("targetLevel").value;
+      const payload = JSON.stringify({ text: text, target_level: level });
+      const post = (url) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+      const [analysis, parts] = await Promise.all([post("/analyze"), post("/segments").catch(() => null)]);
+      if (!analysis.ok) throw new Error(`/analyze 서버 오류 ${analysis.status}`);
+
+      usedLevel = level;
+      show(await analysis.json());
+      if (parts && parts.ok) {
+        const seg = await parts.json();
+        setSegments(seg.sentences, seg.scores);
+      } else {
+        setSegments([]);
+        $("reviseStatus").textContent =
+          `어휘·문장 표시 기능을 불러오지 못했습니다. (/segments 응답: ${parts ? parts.status : "연결 실패"})`;
+      }
+      $("resultSection").hidden = false;
+      setMessage("");
+      setSplit(true);
+    } catch (error) {
+      console.error("분석 오류:", error);
+      setMessage(`분석하지 못했습니다. (${error.message}) 서버를 실행한 터미널의 오류 메시지를 확인해 주세요.`, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "분석하기";
+    }
+  }
+
+  function show(data) {
+    const d = data.difficulty || {};
+    const s = data.structure || {};
+    const results = data.results || [];
+
+    const score = Number(d.score);
+    const ok = d.score !== null && d.score !== undefined && Number.isFinite(score);
+    $("difficultyScore").textContent = ok ? score.toFixed(1) : "-";
+    $("difficultyLevel").textContent = d.level ? `${d.level} 수준` : "점수 정보 없음";
+    $("scoreMark").style.left = ok ? `${Math.max(0, Math.min(100, score))}%` : "0%";
+    $("summary").replaceChildren(
+      el("span", `전체 문장 : ${d.total_sentences ?? "-"}개`),
+      el("span", `전체 어절 : ${d.total_eojeols ?? "-"}개`),
+      el("span", `복문 : ${s.complex_sentences ?? "-"}문장`)
+    );
+
+    const cut = Array.isArray(d.cutoffs) ? d.cutoffs : [40, 70];
+    $("scale").style.gridTemplateColumns = `${cut[0]}fr ${cut[1] - cut[0]}fr ${100 - cut[1]}fr`;
+    $("legend").style.gridTemplateColumns = $("scale").style.gridTemplateColumns;
+    const legend = $("legend").children;
+    legend[0].textContent = `초급 0–${cut[0]}`;
+    legend[1].textContent = `중급 ${cut[0]}–${cut[1]}`;
+    legend[2].textContent = `고급 ${cut[1]}–100`;
+
+
+    const scoreRows = $("scoreRows");
+    scoreRows.replaceChildren();
+    [
+      ["복문 비율", `${s.complex_sentences ?? "-"} / ${d.total_sentences ?? "-"}문장`],
+      ["평균 어절 수", `${num(d.average_eojeols, 1)}어절 / 문장`],
+      ["용언 대비 어미 수", `${d.ending_count ?? "-"} / ${d.predicate_count ?? "-"}개`]
+    ].forEach((r) => scoreRows.append(row(r)));
+
+  }
+
+  let segs = [], revisions = {}, usedLevel = "초급", running = -1;
+
+
+  function partsFrag(parts, cls) {
+    const f = document.createDocumentFragment();
+    parts.forEach((p, k) => { if (k) f.append(" "); f.append(p.c ? el("mark", p.t, cls) : p.t); });
+    return f;
+  }
+
+
+  function origFrag(sg, i) {
+    const f = document.createDocumentFragment();
+    const alts = (revisions[i] && revisions[i].alternatives) || {};
+    sg.eojeols.forEach((p, k) => {
+      if (k) f.append(" ");
+      if (!p.c) { f.append(p.t); return; }
+      f.append(el("mark", p.t, "hard"));
+      const w = sg.hard_words.find((h) => p.t.includes(h.word.replace(/다$/, "")));
+      const a = w && alts[w.word];
+      if (a && a.length) f.append(el("sup", a[0], "fix"));
+    });
+    return f;
+  }
+
+  function emptyRow(body, cols, msg) {
+    const tr = document.createElement("tr");
+    const td = el("td", msg, "empty");
+    td.colSpan = cols;
+    tr.append(td);
+    body.append(tr);
+  }
+
+  function setSegments(list, scores) {
+    segs = list;
+    revisions = {};
+    scoresOrig = scores || null;
+    scoresRev = null;
+    const need = segs.some((sg) => sg.needs_revision);
+    $("reviseButton").hidden = !need;
+    $("reviseButton").disabled = false;
+    $("reviseButton").textContent = "수정 제안 받기";
+    $("tabRev").disabled = true;
+    $("reviseStatus").textContent = need ? "" : "목표 수준에 맞지 않는 문장이 없습니다.";
+    setMode("orig");
+    renderTables();
+    renderRadar();
+  }
+
+  function setMode(m) {
+    $("tabOrig").setAttribute("aria-pressed", String(m === "orig"));
+    $("tabRev").setAttribute("aria-pressed", String(m === "rev"));
+    const box = $("textView");
+    box.replaceChildren();
+    segs.forEach((sg, i) => {
+      box.append(sg.gap);
+      const rv = revisions[i];
+      if (m === "rev") box.append(rv && rv.revised ? partsFrag(rv.diff.revised, "chg") : sg.text);
+      else box.append(origFrag(sg, i));
+    });
+  }
+
+  function renderTables() {
+
+    const byGrade = { "중급": [], "고급": [] };
+    segs.forEach((sg) => sg.hard_words.forEach((w) => {
+      const list = byGrade[w.grade];
+      if (list && !list.some((x) => x.word === w.word)) list.push(w);
+    }));
+    const boxes = $("wordBlocks");
+    boxes.replaceChildren();
+    const above = ["중급", "고급"].filter((g) => RANK[g] > RANK[usedLevel]);
+    if (!above.length) boxes.append(el("p", "목표 수준보다 어려운 어휘가 없습니다.", "empty"));
+    above.forEach((g) => {
+      const box = el("div", undefined, "wblock");
+      box.append(el("h4", `${g} 어휘 ${byGrade[g].length}개`, "g" + RANK[g]));
+      const list = el("p", undefined, "wlist");
+      byGrade[g].forEach((w) => { const span = el("span"); span.append(headword(w.display)); list.append(span); });
+      if (!byGrade[g].length) list.append("해당하는 어휘가 없습니다.");
+      box.append(list);
+      boxes.append(box);
+    });
+
+
+    const body = $("reviseRows");
+    body.replaceChildren();
+    let shown = 0;
+    segs.forEach((sg, i) => {
+      if (!sg.needs_revision) return;
+      shown++;
+      const rv = revisions[i];
+      const orig = rv && rv.revised ? partsFrag(rv.diff.original, "del") : partsFrag(sg.eojeols, "hard");
+      const fixed = document.createDocumentFragment();
+      if (!rv) fixed.append(running === i ? "생성 중…" : "대기 중");
+      else if (rv.failed) fixed.append(`수정 실패: ${rv.why}`);
+      else if (!rv.revised) fixed.append("수정문을 만들지 못했습니다. 다시 시도해 보세요.");
+      else {
+        fixed.append(partsFrag(rv.diff.revised, "chg"));
+        if (rv.remaining.length) fixed.append(el("small", `남은 어려운 어휘: ${rv.remaining.join(", ")}`, "warn"));
+      }
+      body.append(row([String(i + 1), orig, fixed]));
+    });
+    if (!shown) emptyRow(body, 3, "수정할 문장이 없습니다.");
+  }
+
+  async function reviseAll() {
+    const todo = segs.map((sg, i) => i).filter((i) => segs[i].needs_revision);
+    $("reviseButton").disabled = true;
+    revisions = {};
+    for (let n = 0; n < todo.length; n++) {
+      const i = todo[n];
+      running = i;
+      //$("reviseStatus").textContent = `수정 제안 생성 중 (${n + 1} / ${todo.length}문장). 문장마다 몇 초씩 걸립니다.`;
+      renderTables();
+      try {
+        const res = await fetch("/revise", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sentence: segs[i].text, target_level: usedLevel,
+                                 hard_words: segs[i].hard_words.map((w) => w.word) })
+        });
+        if (!res.ok) {
+          let why = `HTTP ${res.status}`;
+          try {
+            const d = (await res.json()).detail;
+            if (d) why = typeof d === "string" ? d : JSON.stringify(d);
+          } catch (e) { /* JSON이 아니면 상태 코드만 표시 */ }
+          throw new Error(why);
+        }
+        revisions[i] = await res.json();
+      } catch (e) {
+        console.error("수정 오류:", e);
+        revisions[i] = { failed: true, why: e.message, remaining: [], alternatives: {} };
+      }
+    }
+    running = -1;
+    renderTables();
+    const failed = todo.filter((i) => revisions[i].failed).length;
+    $("reviseStatus").textContent = failed
+      ? `${todo.length - failed}문장을 수정했습니다. ${failed}문장은 실패했습니다. (${revisions[todo.find((i) => revisions[i].failed)].why})`
+      : "수정 제안을 모두 만들었습니다. ‘수정본’에서 바뀐 부분을 확인하세요.";
+    $("reviseButton").disabled = false;
+    $("reviseButton").textContent = "다시 제안받기";
+    $("tabRev").disabled = false;
+    setMode("rev");
+
+    // 오각그래프
+    try {
+      const fixedText = segs.map((sg, i) => sg.gap + (revisions[i] && revisions[i].revised ? revisions[i].revised : sg.text)).join("");
+      const res = await fetch("/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: fixedText, target_level: usedLevel })
+      });
+      if (res.ok) { scoresRev = (await res.json()).scores; renderRadar(); }
+    } catch (e) {
+      console.error("수정 후 평가 오류:", e);
+    }
+  }
+
+  let scoresOrig = null, scoresRev = null;
+  const NS = "http://www.w3.org/2000/svg";
+
+  function svg(tag, attrs, text) {
+    const e = document.createElementNS(NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function drawRadar(labels, series) {
+    const W = 460, H = 350, cx = 230, cy = 170, R = 115, n = labels.length;
+    const angle = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / n;
+    const pt = (i, v) => [cx + (R * v / 100) * Math.cos(angle(i)), cy + (R * v / 100) * Math.sin(angle(i))];
+    const poly = (vals) => vals.map((v, i) => pt(i, v).map((c) => c.toFixed(1)).join(",")).join(" ");
+    const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "radar", role: "img", "aria-label": "지문 적절성 오각 그래프" });
+
+    [20, 40, 60, 80, 100].forEach((lv) => root.append(svg("polygon", { class: "ring", points: poly(labels.map(() => lv)) })));
+    labels.forEach((_, i) => {
+      const [x, y] = pt(i, 100);
+      root.append(svg("line", { class: "axis", x1: cx, y1: cy, x2: x.toFixed(1), y2: y.toFixed(1) }));
+    });
+    series.forEach((sr) => {
+      root.append(svg("polygon", { class: `area ${sr.cls}`, points: poly(sr.values) }));
+      sr.values.forEach((v, i) => {
+        const [x, y] = pt(i, v);
+        root.append(svg("circle", { class: `dot ${sr.cls}`, cx: x.toFixed(1), cy: y.toFixed(1), r: 3.5 }));
+      });
+    });
+    labels.forEach((lb, i) => {
+      const c = Math.cos(angle(i));
+      const x = cx + (R + 24) * c, y = cy + (R + 24) * Math.sin(angle(i));
+      const anchor = c > 0.3 ? "start" : c < -0.3 ? "end" : "middle";
+      root.append(svg("text", { x: x.toFixed(1), y: (y + 4).toFixed(1), "text-anchor": anchor }, lb.name));
+      root.append(svg("text", { class: "val", x: x.toFixed(1), y: (y + 20).toFixed(1), "text-anchor": anchor }, lb.text));
+    });
+    return root;
+  }
+
+  function renderRadar() {
+    const box = $("radarBox");
+    box.replaceChildren();
+    $("keyRev").hidden = !scoresRev;
+    if (!scoresOrig) { box.append(el("p", "지문 적절성 점수를 불러오지 못했습니다.", "empty")); return; }
+    const labels = scoresOrig.map((s, i) => ({
+      name: s.label,
+      text: scoresRev ? `${s.value} → ${scoresRev[i].value}` : String(s.value)
+    }));
+    const series = [{ cls: "s0", values: scoresOrig.map((s) => s.value) }];
+    if (scoresRev) series.push({ cls: "s1", values: scoresRev.map((s) => s.value) });
+    box.append(drawRadar(labels, series));
+  }
+
+  function setSplit(on) {
+    $("page").classList.toggle("wide", on);
+    $("inputBox").hidden = on;
+    $("viewBox").hidden = !on;
+  }
+
+  function backToInput() {
+    setSplit(false);
+    $("resultSection").hidden = true;
+    setMessage("");
+    inputText.focus();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+</script>
+</body>
+</html>

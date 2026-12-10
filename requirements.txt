@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+kiwipiepy
+pandas
+openpyxl
+xlrd
+openai
+ollama

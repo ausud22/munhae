@@ -1,0 +1,21 @@
+# 비밀 정보
+.env
+.env.*
+!.env.example
+
+# Python 임시 파일
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Mac 및 편집기 파일
+.DS_Store
+.vscode/
+
+# 테스트 결과 파일
+42개_GPT_분석결과.xlsx
+42개_Ollama_분석결과.xlsx
+지문 입력 결과.xlsx
+한국어_지문_난이도_검증_엑셀양식.xlsx
+분석결과.csv

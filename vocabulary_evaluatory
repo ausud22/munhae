@@ -1,0 +1,225 @@
+
+import json
+import re
+import ollama
+
+
+# 대체어휘 평가에 사용할 모델
+MODEL = "qwen2.5:3b"
+
+
+# 평가 기준
+SCORE_CRITERIA = {
+    "meaning_preservation": "의미 보존",
+    "context_fit": "문맥 적합성",
+    "level_appropriateness": "학습자 수준 적합성",
+    "grammaticality": "문법적 적합성",
+}
+
+
+def extract_json(text):
+    """LLM 응답에서 JSON 추출"""
+    text = text.strip()
+
+    # Markdown 코드 블록 제거
+    text = re.sub(r"^```(?:json)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    # 응답에 다른 설명이 포함된 경우 JSON 부분 추출
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+
+    if match:
+        return json.loads(match.group())
+
+    raise ValueError("LLM 응답에서 JSON을 찾을 수 없습니다.")
+
+
+def normalize_score(value):
+    """점수를 0~2 범위의 정수로 변환"""
+    try:
+        score = int(value)
+        return max(0, min(2, score))
+    except (TypeError, ValueError):
+        return 0
+
+
+def evaluate_alternatives(
+    sentence,
+    original_word,
+    candidates,
+    target_level="초급"
+):
+    """
+    대체어휘의 적절성을 평가한다.
+
+    평가 항목:
+    1. 의미 보존
+    2. 문맥 적합성
+    3. 학습자 수준 적합성
+    4. 문법적 적합성
+
+    각 항목 0~2점, 총점 8점
+    """
+
+    if not candidates:
+        return {
+            "success": False,
+            "message": "평가할 대체어휘가 없습니다.",
+            "evaluations": []
+        }
+
+    candidates = list(dict.fromkeys(
+        str(word).strip()
+        for word in candidates
+        if str(word).strip()
+    ))
+
+    candidate_text = "\n".join(
+        f"{i + 1}. {word}"
+        for i, word in enumerate(candidates)
+    )
+
+    prompt = f"""
+당신은 한국어 교육 전문가입니다.
+한국어 학습자를 위한 대체어휘의 적절성을 평가해야 합니다.
+
+[원문 문장]
+{sentence}
+
+[원래 어휘]
+{original_word}
+
+[목표 학습자 수준]
+{target_level}
+
+[평가할 대체어휘]
+{candidate_text}
+
+각 대체어휘를 다음 네 가지 기준으로 평가하세요.
+
+1. meaning_preservation (의미 보존)
+- 2점: 원래 어휘의 핵심 의미를 거의 그대로 유지함
+- 1점: 의미가 일부 달라지지만 문맥상 사용 가능함
+- 0점: 원래 의미와 크게 달라짐
+
+2. context_fit (문맥 적합성)
+- 2점: 해당 문장과 문맥에 자연스럽게 어울림
+- 1점: 의미는 통하지만 다소 어색함
+- 0점: 문맥에 어울리지 않음
+
+3. level_appropriateness (학습자 수준 적합성)
+- 2점: 목표 수준의 학습자가 이해하기에 적절함
+- 1점: 다소 어렵거나 쉬운 편임
+- 0점: 목표 수준에 적절하지 않음
+
+4. grammaticality (문법적 적합성)
+- 2점: 원래 어휘를 대체했을 때 문법적으로 자연스러움
+- 1점: 약간의 형태 수정이 필요하거나 다소 어색함
+- 0점: 문법적으로 사용할 수 없음
+
+주의사항:
+- 단순히 쉬운 단어라고 높은 점수를 주지 마세요.
+- 원래 어휘의 의미를 유지하는 것이 중요합니다.
+- 문장 전체를 고려하여 평가하세요.
+- 대체어휘가 문장에 들어갔을 때의 활용형과 조사, 어미의 자연스러움도 고려하세요.
+- 근거 없이 모든 대체어휘에 높은 점수를 주지 마세요.
+- 각 평가 결과에 간단한 한국어 근거를 작성하세요.
+
+반드시 아래 JSON 형식으로만 응답하세요.
+
+{{
+  "evaluations": [
+    {{
+      "candidate": "대체어휘",
+      "meaning_preservation": 2,
+      "context_fit": 2,
+      "level_appropriateness": 2,
+      "grammaticality": 2,
+      "reason": "평가 근거"
+    }}
+  ]
+}}
+"""
+
+    response = ollama.chat(
+        model=MODEL,
+        messages=[
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        format="json",
+        options={
+            "temperature": 0
+        }
+    )
+
+    raw_content = response["message"]["content"]
+    data = extract_json(raw_content)
+
+    llm_results = data.get("evaluations", [])
+
+    # 후보별 결과 정리
+    result_map = {}
+
+    for item in llm_results:
+        candidate = str(item.get("candidate", "")).strip()
+
+        if candidate:
+            result_map[candidate] = item
+
+    evaluations = []
+
+    for candidate in candidates:
+        item = result_map.get(candidate)
+
+        if item is None:
+            evaluations.append({
+                "candidate": candidate,
+                "scores": {},
+                "total_score": None,
+                "verdict": "평가 실패",
+                "reason": "모델이 해당 대체어휘의 평가 결과를 반환하지 않았습니다."
+            })
+            continue
+
+        scores = {
+            key: normalize_score(item.get(key))
+            for key in SCORE_CRITERIA
+        }
+
+        total = sum(scores.values())
+
+        # 총점과 개별 항목을 함께 고려
+        if total >= 7 and min(scores.values()) >= 1:
+            verdict = "적절"
+        elif total >= 5:
+            verdict = "검토 필요"
+        else:
+            verdict = "부적절"
+
+        evaluations.append({
+            "candidate": candidate,
+            "scores": scores,
+            "total_score": total,
+            "max_score": 8,
+            "verdict": verdict,
+            "reason": str(item.get("reason", "평가 근거 없음"))
+        })
+
+    return {
+        "success": True,
+        "model": MODEL,
+        "original_sentence": sentence,
+        "original_word": original_word,
+        "target_level": target_level,
+        "evaluations": evaluations
+    }
+
+
