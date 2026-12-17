@@ -4,14 +4,15 @@ import ollama
 
 MODEL = "qwen2.5:3b"
 
-# 평가 기준
-SCORE_CRITERIA = {"meaning_preservation": "의미 보존", "context_fit": "문맥 적합성", "level_appropriateness": "학습자 수준 적합성", "grammaticality": "문법적 적합성",}
-
+SCORE_CRITERIA = {
+    "meaning_preservation": "의미 보존",
+    "context_fit": "문맥 적합성",
+    "level_appropriateness": "학습자 수준 적합성",
+    "grammaticality": "문법적 적합성"
+}
 
 def extract_json(text):
-    """LLM 응답에서 JSON 추출"""
     text = text.strip()
-
     text = re.sub(r"^```(?:json)?\s*", "", text)
     text = re.sub(r"\s*```$", "", text)
 
@@ -27,34 +28,13 @@ def extract_json(text):
 
     raise ValueError("LLM 응답에서 JSON을 찾을 수 없습니다.")
 
-
 def normalize_score(value):
-    """점수를 0~2 범위의 정수로 변환"""
     try:
-        score = int(value)
-        return max(0, min(2, score))
+        return max(0, min(2, int(value)))
     except (TypeError, ValueError):
         return 0
 
-
-def evaluate_alternatives(
-    sentence,
-    original_word,
-    candidates,
-    target_level="초급"
-):
-    """
-    대체어휘의 적절성을 평가한다.
-
-    평가 항목:
-    1. 의미 보존
-    2. 문맥 적합성
-    3. 학습자 수준 적합성
-    4. 문법적 적합성
-
-    각 항목 0~2점, 총점 8점
-    """
-
+def evaluate_alternatives(sentence, original_word, candidates, target_level="초급"):
     if not candidates:
         return {
             "success": False,
@@ -63,18 +43,15 @@ def evaluate_alternatives(
         }
 
     candidates = list(dict.fromkeys(
-        str(word).strip()
-        for word in candidates
-        if str(word).strip()
+        str(word).strip() for word in candidates if str(word).strip()
     ))
 
     candidate_text = "\n".join(
-        f"{i + 1}. {word}"
-        for i, word in enumerate(candidates)
+        f"{i + 1}. {word}" for i, word in enumerate(candidates)
     )
 
     prompt = f"""
-당신은 한국어 교육 전문가입니다. 한국어 학습자를 위한 대체어휘의 적절성을 평가해야 합니다.
+넌 한국어 교육 전문가야. 한국어 학습자를 위한 대체어휘의 적절성을 평가해야돼.
 
 [원문 문장]
 {sentence}
@@ -88,7 +65,7 @@ def evaluate_alternatives(
 [평가할 대체어휘]
 {candidate_text}
 
-각 대체어휘를 다음 네 가지 기준으로 평가하세요.
+각 대체어휘를 다음 네 가지 기준으로 평가할거야.
 
 1. meaning_preservation (의미 보존)
 - 2점: 원래 어휘의 핵심 의미를 거의 그대로 유지함
@@ -111,14 +88,14 @@ def evaluate_alternatives(
 - 0점: 문법적으로 사용할 수 없음
 
 주의사항:
-- 단순히 쉬운 단어라고 높은 점수를 주지 마세요.
-- 원래 어휘의 의미를 유지하는 것이 중요합니다.
-- 문장 전체를 고려하여 평가하세요.
-- 대체어휘가 문장에 들어갔을 때의 활용형과 조사, 어미의 자연스러움도 고려하세요.
-- 근거 없이 모든 대체어휘에 높은 점수를 주지 마세요.
-- 각 평가 결과에 간단한 한국어 근거를 작성하세요.
+- 단순히 쉬운 단어라고 높은 점수를 주면 안돼.
+- 원래 어휘의 의미를 유지하는 것이 중요해.
+- 문장 전체를 고려하여 평가하기.
+- 대체어휘가 문장에 들어갔을 때의 활용형과 조사, 어미의 자연스러움도 고려해야해.
+- 근거 없이 모든 대체어휘에 높은 점수를 주면 안돼.
+- 각 평가 결과에 간단한 한국어 근거를 작성해.
 
-반드시 아래 JSON 형식으로만 응답하세요.
+반드시 아래 JSON 형식으로만 응답해.
 
 {{
   "evaluations": [
@@ -136,23 +113,13 @@ def evaluate_alternatives(
 
     response = ollama.chat(
         model=MODEL,
-        messages=[
-            {
-                "role": "user",
-                "content": prompt
-            }
-        ],
+        messages=[{"role": "user", "content": prompt}],
         format="json",
-        options={
-            "temperature": 0
-        }
+        options={"temperature": 0}
     )
 
-    raw_content = response["message"]["content"]
-    data = extract_json(raw_content)
-
+    data = extract_json(response["message"]["content"])
     llm_results = data.get("evaluations", [])
-
 
     result_map = {}
 
@@ -184,7 +151,7 @@ def evaluate_alternatives(
 
         total = sum(scores.values())
 
-        # 총점과 개별 항목을 함께 고려
+        # 총점과 개별 항목 점수를 기준으로 판정
         if total >= 7 and min(scores.values()) >= 1:
             verdict = "적절"
         elif total >= 5:
@@ -209,5 +176,3 @@ def evaluate_alternatives(
         "target_level": target_level,
         "evaluations": evaluations
     }
-
-

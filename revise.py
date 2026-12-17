@@ -35,48 +35,37 @@ LEVEL_GUIDE = {
     "중급": "TOPIK 3~4급 수준의 어휘와 문장",
     "고급": "TOPIK 5~6급 수준의 어휘와 문장",
 }
-# 오각 그래프 기준 (각 축의 만점 = 전체가 목표 수준에 알맞은 경우)
 
-# ==================================================
-# 오각그래프 목표 수준별 평가 기준
-# ==================================================
-
-# 문장별 적정 어절 수 범위
 LENGTH_RANGE = {
     "초급": (4, 12),
     "중급": (8, 21),
     "고급": (12, 30),
 }
 
-# 문장 길이 허용 범위 이탈 시 감점에 사용하는 여유 폭
 LENGTH_TOLERANCE = {
     "초급": (4, 8),
     "중급": (6, 12),
     "고급": (8, 15),
 }
 
-# 문장별 어미 복잡도(X3)의 적정 범위
 X3_RANGE = {
     "초급": (0.05, 0.40),
     "중급": (0.15, 0.70),
     "고급": (0.30, 1.00),
 }
 
-# X3 적정 범위 이탈 시 감점에 사용하는 여유 폭
 X3_TOLERANCE = {
     "초급": (0.15, 0.20),
     "중급": (0.25, 0.30),
     "고급": (0.30, 0.40),
 }
 
-# 문장 중 복문이 차지하는 적정 비율
 COMPLEX_RANGE = {
     "초급": (0.00, 0.20),
     "중급": (0.20, 0.70),
     "고급": (0.40, 1.00),
 }
 
-# 복문 비율이 적정 범위를 벗어날 때의 허용 폭
 COMPLEX_TOLERANCE = {
     "초급": (0.25, 0.25),
     "중급": (0.30, 0.30),
@@ -84,40 +73,41 @@ COMPLEX_TOLERANCE = {
 }
 
 try:
-    from main import CUTOFFS as CUTS                         # main.py에 CUTOFFS가 있으면 같은 값을 쓴다.
+    from main import CUTOFFS as CUTS
 except ImportError:
     CUTS = (40, 70)
-PLACEHOLDERS = ("수정한 문장", "대체 표현", "바꿀 어휘", "그는 일을 아주 빨리")  # 프롬프트 예시를 그대로 따라 쓴 출력을 걸러낸다.
-FOREIGN = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff]")  # 한자·일본어가 섞인 출력은 버린다.
+
+PLACEHOLDERS = (
+    "수정한 문장",
+    "대체 표현",
+    "바꿀 어휘",
+    "그는 일을 아주 빨리"
+)
+
+FOREIGN = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff]")
 
 router = APIRouter()
-
 
 class SegmentRequest(BaseModel):
     text: str
     target_level: str = "초급"
-
 
 class ReviseRequest(BaseModel):
     sentence: str
     target_level: str = "초급"
     hard_words: list[str] = []
 
-
 def hard_items(results, target):
     """목표 수준보다 어려운 어휘 항목만 고른다. (app.py의 is_above_target과 같은 기준)"""
     return [r for r in results if RANK.get(str(r.get("grade", "")).strip(), 0) > target]
-
 
 def lemma(r):
     """표제어에서 동형어 번호(친구02의 02)를 뗀다."""
     return re.sub(r"\d+$", "", r.get("display_word") or r.get("word", ""))
 
-
 def leftover(text, target):
     """text 안에 남아 있는 목표 수준 초과 어휘."""
     return sorted({lemma(r) for r in hard_items(analyze_text(text), target)})
-
 
 def diff_parts(original, revised):
     """어절 단위로 비교해서 바뀐 부분에 c=True를 붙인다."""
@@ -129,7 +119,6 @@ def diff_parts(original, revised):
         out_b += [{"t": w, "c": changed} for w in b[j1:j2]]
     return out_a, out_b
 
-
 def build_segments(text, level):
     target = RANK.get(level, 1)
     pos, out = 0, []
@@ -138,10 +127,10 @@ def build_segments(text, level):
         start = text.find(sentence, pos)
         if start < 0:
             start = pos
-        gap = text[pos:start]  # 문장 앞의 공백·줄바꿈 (원문 모양을 그대로 보여주기 위함)
+        gap = text[pos:start] 
         pos = start + len(sentence)
 
-        results = analyze_text(sentence)  # 어절마다 결과 1개
+        results = analyze_text(sentence) 
         hard = hard_items(results, target)
         hard_ids = {id(r) for r in hard}
 
@@ -165,7 +154,6 @@ def build_segments(text, level):
             "complex": is_complex,
             "eojeols": [{"t": r["word"], "c": id(r) in hard_ids} for r in results],
             "hard_words": words,
-            # 수정이 필요한 문장: 어려운 어휘가 있거나, 초급 대상인데 복문인 경우
             "needs_revision": bool(words) or (target == 1 and is_complex),
         })
 
@@ -229,14 +217,7 @@ def score_axes(text, sentences, level):
         ]
 
     target_rank = RANK[level]
-
-    # ------------------------------------------
-    # 1. 어휘 적절성
-    # 목표 수준과 어휘 등급의 차이가 작을수록 높은 점수
-    # ------------------------------------------
-
     vocabulary_results = analyze_text(text)
-
     vocabulary_scores = []
 
     for item in vocabulary_results:
@@ -247,22 +228,13 @@ def score_axes(text, sentences, level):
             continue
 
         difference = abs(word_rank - target_rank)
-
-        # 한 단계 차이: 65점
-        # 두 단계 차이: 30점
         score = max(0, 100 - difference * 35)
-
         vocabulary_scores.append(score)
 
     vocab_score = (
         round(sum(vocabulary_scores) / len(vocabulary_scores))
         if vocabulary_scores else 0
     )
-
-    # ------------------------------------------
-    # 2. 문장 길이 적절성
-    # 목표 수준별 적정 어절 범위와의 거리 평가
-    # ------------------------------------------
 
     length_low, length_high = LENGTH_RANGE[level]
     length_lower_tol, length_upper_tol = LENGTH_TOLERANCE[level]
@@ -284,11 +256,6 @@ def score_axes(text, sentences, level):
 
     length_score = round(sum(length_scores) / n)
 
-    # ------------------------------------------
-    # 3. 어미 복잡도 적절성
-    # 문장별 X3가 목표 수준의 적정 범위에 가까울수록 높은 점수
-    # ------------------------------------------
-
     x3_low, x3_high = X3_RANGE[level]
     x3_lower_tol, x3_upper_tol = X3_TOLERANCE[level]
 
@@ -309,11 +276,6 @@ def score_axes(text, sentences, level):
 
     ending_score = round(sum(ending_scores) / n)
 
-    # ------------------------------------------
-    # 4. 문장 구조 적절성
-    # 지문에서 복문이 차지하는 비율을 목표 수준과 비교
-    # ------------------------------------------
-
     complex_count = sum(
         1 for sentence in sentences
         if sentence.get("complex", False)
@@ -332,11 +294,6 @@ def score_axes(text, sentences, level):
         complex_upper_tol
     )
 
-    # ------------------------------------------
-    # 5. 종합 난이도 적절성
-    # 전체 지문 점수와 목표 수준 구간의 거리 평가
-    # ------------------------------------------
-
     total = calculate_difficulty_score(
         text,
         analyze_sentence_structure_v2(text)
@@ -349,13 +306,7 @@ def score_axes(text, sentences, level):
     }[level]
 
     gap = max(0, low - total, total - high)
-
-    # 목표 구간에서 20점 이상 벗어나면 0점
     overall_score = round(max(0, 100 * (1 - gap / 20)))
-
-    # ------------------------------------------
-    # 최종 결과
-    # ------------------------------------------
 
     return [
     {"label": "어휘 적합도", "value": vocab_score},
@@ -365,20 +316,16 @@ def score_axes(text, sentences, level):
     {"label": "종합 난이도 적절성", "value": overall_score},
     ]
 
-
-
 @router.post("/segments")
 def segments(req: SegmentRequest):
     level = req.target_level if req.target_level in RANK else "초급"
     sentences = build_segments(req.text, level)
     return {"sentences": sentences, "scores": score_axes(req.text, sentences, level)}
 
-
 @router.post("/evaluate")
 def evaluate(req: SegmentRequest):
     level = req.target_level if req.target_level in RANK else "초급"
     return {"scores": score_axes(req.text, build_segments(req.text, level), level)}
-
 
 def ask(sentence, level, words, avoid):
     """LLM에게 수정문과 대체 표현을 JSON으로 받는다."""
@@ -432,10 +379,9 @@ def ask(sentence, level, words, avoid):
 
     data = json.loads(content or "{}")
     alts = data.get("alternatives") or {}
-    if isinstance(alts, list):  # [{"original": ..., "alternatives": [...]}] 형태도 받아 준다.
+    if isinstance(alts, list):
         alts = {str(a.get("original", "")): a.get("alternatives", []) for a in alts if isinstance(a, dict)}
     return str(data.get("revised_sentence", "")).strip(), alts if isinstance(alts, dict) else {}
-
 
 def usable(revised, sentence):
     """수정문으로 쓸 수 있는지 검사한다. (빈 값, 예시 문구, 한자 섞임, 원문과 무관한 문장은 버린다.)"""
@@ -447,7 +393,6 @@ def usable(revised, sentence):
         and len(revised) <= 3 * len(sentence)
         and difflib.SequenceMatcher(None, sentence, revised).ratio() >= 0.32
     )
-
 
 def good_alternatives(found, words, target):
     """대체 표현 중 목표 수준을 넘지 않는 것만 남긴다. (한국어학습용어휘목록으로 다시 검사)"""
@@ -463,40 +408,70 @@ def good_alternatives(found, words, target):
             out[w] = ok[:3]
     return out
 
-
 def _revise(req: ReviseRequest):
     level = req.target_level if req.target_level in RANK else "초급"
     target = RANK[level]
-    best, best_left, found, avoid = "", None, {}, []
 
-    for _ in range(3):  # 쓸 수 없는 출력이거나 어려운 어휘가 남으면 다시 시도
+    original_left = leftover(req.sentence, target)
+    words = list(dict.fromkeys(req.hard_words + original_left))
+
+    best = ""
+    best_left = None
+    found = {}
+    avoid = words.copy()
+
+    for _ in range(4):
         try:
-            revised, alts = ask(req.sentence, level, req.hard_words, avoid)
+            revised, alts = ask(
+                req.sentence, level, words, avoid
+            )
         except json.JSONDecodeError:
             continue
         except Exception as e:
-            traceback.print_exc()  # 서버를 실행한 터미널에 원인을 남긴다.
-            raise HTTPException(status_code=503, detail=f"LLM 호출 실패: {type(e).__name__}: {e}")
+            traceback.print_exc()
+            raise HTTPException(
+                status_code=503,
+                detail=f"LLM 호출 실패: {e}"
+            )
 
-        found = found or alts
         if not usable(revised, req.sentence):
             continue
-        found = alts or found  # 쓸 수 있는 수정문과 함께 나온 대체 표현을 우선한다.
+
         left = leftover(revised, target)
+
+        if original_left and len(left) >= len(original_left):
+            avoid = list(dict.fromkeys(words + left))
+            continue
+
         if best_left is None or len(left) < len(best_left):
-            best, best_left = revised, left
+            best = revised
+            best_left = left
+            found = alts
+
         if not left:
             break
-        avoid = left
 
-    original_parts, revised_parts = diff_parts(req.sentence, best) if best else ([], [])
+        avoid = list(dict.fromkeys(words + left))
+
+    original_parts, revised_parts = (
+        diff_parts(req.sentence, best)
+        if best else ([], [])
+    )
+
     return {
         "revised": best,
-        "diff": {"original": original_parts, "revised": revised_parts},
-        "alternatives": good_alternatives(found, req.hard_words, target),
-        "remaining": best_left or [],  # 수정 후에도 남은 어려운 어휘
+        "diff": {
+            "original": original_parts,
+            "revised": revised_parts
+        },
+        "alternatives": good_alternatives(
+            found, words, target
+        ),
+        "remaining": (
+            best_left if best_left is not None
+            else original_left
+        )
     }
-
 
 @router.post("/revise")
 def revise(req: ReviseRequest):
