@@ -1,4 +1,3 @@
-
 import json
 import re
 import ollama
@@ -11,7 +10,6 @@ SCORE_ALIASES = {
     "level_appropriateness": ["level_appropriateness", "learner_level"],
     "grammaticality": ["grammaticality", "grammatical_accuracy"],
 }
-
 
 def extract_json(text):
     text = text.strip()
@@ -27,13 +25,11 @@ def extract_json(text):
 
     raise ValueError("JSON 응답을 읽을 수 없습니다.")
 
-
 def normalize_score(value):
     try:
         return max(0, min(2, int(value)))
     except (TypeError, ValueError):
         return 0
-
 
 def call_llm(prompt):
     response = ollama.chat(
@@ -42,7 +38,6 @@ def call_llm(prompt):
         format="json",
         options={"temperature": 0}
     )
-
     return extract_json(response["message"]["content"])
 
 
@@ -120,13 +115,10 @@ def evaluate_alternatives(
 
     candidate_text = ", ".join(candidates)
 
-    # --------------------------------
-    # 1차: 대체어휘 적절성 평가
-    # --------------------------------
-
+    
+    # 대체어휘 적절성 평가
     first_prompt = f"""
 당신은 한국어 교육 전문가입니다.
-
 다음 문장에서 원래 어휘를 대체할 후보를 평가하세요.
 
 원문 문장: {sentence}
@@ -171,9 +163,7 @@ JSON 형식으로만 응답하세요.
     first_data = call_llm(first_prompt)
     first_results = normalize_results(first_data, candidates)
 
-    # --------------------------------
-    # 2차: 1차 평가 결과 자체 점검
-    # --------------------------------
+    # 1차 평가 결과 자체 점검
 
     review_input = []
 
@@ -246,16 +236,11 @@ JSON 형식으로만 응답하세요.
 }}
 """
 
-    # 2차 점검은 내부에서만 실행
     second_data = call_llm(second_prompt)
     final_results = normalize_results(second_data, candidates)
 
-    # --------------------------------
     # 최종 점수 및 판정
-    # --------------------------------
-
     evaluations = []
-
     for item in final_results:
         scores = item["scores"]
         total = sum(scores.values())

@@ -157,25 +157,9 @@ def split_sentences(text):
 
 
 def is_complex_sentence(sentence):
-    """
-    형태소 분석 결과를 바탕으로 복문 여부를 임시 추정한다.
-
-    EC: 연결 어미
-    ETM: 관형형 전성 어미
-    ETN: 명사형 전성 어미
-
-    해당 태그가 있으면 복문 후보로 판정한다.
-    이 방식은 1차 규칙이며, 정확한 통사 구조 분석은 아니다.
-    """
+    """연결 어미와 전성 어미를 기준으로 복문 후보를 판별한다."""
 
     tokens = kiwi.tokenize(sentence)
-
-    print(f"\n문장: {sentence}")
-    print("형태소 분석 결과:")
-
-    for token in tokens:
-        print(f"{token.form} / {token.tag}")
-
     clause_tags = {"EC", "ETM", "ETN"}
 
     return any(
